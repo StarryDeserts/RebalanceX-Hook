@@ -7,7 +7,9 @@ libs = ["lib"]
 solc_version = "0.8.26"
 evm_version = "cancun"
 bytecode_hash = "none"
-via_ir = false
+via_ir = true
+optimizer = true
+optimizer_runs = 44444444
 ffi = false
 
 [fmt]

@@ -30,7 +30,7 @@ contract DemoSwaps is XLayerConfig {
             tickSpacing: 60,
             hooks: IHooks(address(hook))
         });
-        int256 amountSpecified = vm.envOr("DEMO_SWAP_AMOUNT", int256(-0.01 ether));
+        int256 amountSpecified = vm.envOr("DEMO_SWAP_AMOUNT", int256(-0.0001 ether));
         uint256 fundingAmount = vm.envOr("DEMO_TOKEN_FUNDING", uint256(1 ether));
         address recipient = vm.envOr("DEMO_RECIPIENT", msg.sender);
         require(amountSpecified < 0, "demo requires exactIn");

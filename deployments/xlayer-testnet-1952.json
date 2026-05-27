@@ -1,0 +1,63 @@
+{
+  "network": "X Layer Testnet",
+  "chainId": 1952,
+  "deployer": "0x4727165918986b69ff3F94aC1dAa94987B819cfD",
+  "deployedAt": "2026-05-27",
+  "rpcUrl": "https://testrpc.xlayer.tech",
+  "explorer": "https://www.okx.com/web3/explorer/xlayer-test",
+  "note": "Valueless mock-token hackathon demo stack. Not production infrastructure.",
+  "contracts": {
+    "PoolManager": {
+      "address": "0x9cA04A8d79dFd4Ec967708E1a6335E2995Db6ace",
+      "txHash": "0xa2096af48645213c26830754e49639d2156cc39b8a56110ce73b2bb1a7bfdfb7"
+    },
+    "PoolModifyLiquidityTest": {
+      "address": "0xF66c4Eb2a30409a494FBACb9521a513aD793048A",
+      "txHash": "0x6222cc0360a4e8ec53b6cc55d78f4c37fecf5b20f271e89812c9f52d6a1e6845"
+    },
+    "PoolSwapTest": {
+      "address": "0x4124D427b6644F9e800Be587189b369fA607B8E7",
+      "txHash": "0x0b43ecbedf2c3c5e80db8b665b144fb361c0fc08102850c29d87a17913b3a6ac"
+    },
+    "MockTokenA": {
+      "address": "0x9Be0ad966B54E35546C65ba3727175e64636A857",
+      "symbol": "rX-A",
+      "txHash": "0x7357be0b0ddd2854ba6279044933fcd4ab596d68953295845f4af1b18f7feb36"
+    },
+    "MockTokenB": {
+      "address": "0x9940Dd1Ac0Dd4ca3D96D74FeFb9A9D957BF97314",
+      "symbol": "rX-B",
+      "txHash": "0x65f0bbb49f8a1c34393e0983a0613e37cef7d47b76de82fe0ef8bf7fe26a9339"
+    },
+    "RebalanceXHook": {
+      "address": "0x5D38dc5aB586c2Eb96d7545eb694f50A29C650C0",
+      "txHash": "0x0604b82fb840f0f42d8f360ec5163839f1da43abd076a84aa8c2ce2813419a85",
+      "deployMethod": "CREATE2",
+      "salt": "0x000000000000000000000000000000000000000000000000000000000000b3a7"
+    },
+    "AtomicDemoSwapExecutor": {
+      "address": "0x2FF2BF302F81F06a998195c35aEdAA48244289Dd",
+      "txHash": "0x23b0e57860c71fc997be27a7a5753052b452592f8a61ebcabf4f1f905b071075"
+    }
+  },
+  "pool": {
+    "poolId": "0x3d90487c852a832f51c06f198bb1df30ddb9a42edaa52dc9894d4729c598a862",
+    "currency0": "0x9940Dd1Ac0Dd4ca3D96D74FeFb9A9D957BF97314",
+    "currency1": "0x9Be0ad966B54E35546C65ba3727175e64636A857",
+    "fee": "DYNAMIC_FEE_FLAG",
+    "tickSpacing": 60,
+    "hooks": "0x5D38dc5aB586c2Eb96d7545eb694f50A29C650C0"
+  },
+  "hookPermissions": {
+    "afterInitialize": true,
+    "beforeSwap": true,
+    "afterSwap": true,
+    "beforeSwapReturnDelta": false,
+    "afterSwapReturnDelta": false
+  },
+  "demoSwaps": {
+    "executorRunTxHash": "0x5b4816402b9cf46aa41af836e52153e39bc91f72652372bceb596bd0268568c6",
+    "flowScoreAfter": 2,
+    "swapPattern": "3 same-direction (zeroForOne) + 1 opposite"
+  }
+}

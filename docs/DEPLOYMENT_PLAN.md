@@ -1,6 +1,6 @@
 # RebalanceX X Layer Testnet Deployment Plan
 
-Round 1 creates compileable script skeletons only. Do not broadcast to X Layer until Round 2 explicitly approves deployment.
+Round 2 deployment complete. All contracts deployed to X Layer testnet (chain 1952) on 2026-05-27. See `deployments/xlayer-testnet-1952.json` for full manifest.
 
 ## X Layer testnet constants
 
@@ -38,30 +38,42 @@ Official Uniswap v4 deployments list X Layer mainnet (`chainId 196`), but no con
 ## Environment variables
 
 ```bash
-export XLAYER_RPC="https://testrpc.xlayer.tech/terigon"
-export POOL_MANAGER="0x..."
-export MODIFY_LIQUIDITY_ROUTER="0x..."
-export SWAP_ROUTER="0x..."
-export REBALANCEX_HOOK="0x..."
-export REBALANCEX_OWNER="0x..."
-export TOKEN_A="0x..."
-export TOKEN_B="0x..."
-export DEMO_RECIPIENT="0x..."
+export XLAYER_RPC="https://testrpc.xlayer.tech"
+export POOL_MANAGER="0x9cA04A8d79dFd4Ec967708E1a6335E2995Db6ace"
+export MODIFY_LIQUIDITY_ROUTER="0xF66c4Eb2a30409a494FBACb9521a513aD793048A"
+export SWAP_ROUTER="0x4124D427b6644F9e800Be587189b369fA607B8E7"
+export REBALANCEX_HOOK="0x5D38dc5aB586c2Eb96d7545eb694f50A29C650C0"
+export TOKEN_A="0x9Be0ad966B54E35546C65ba3727175e64636A857"
+export TOKEN_B="0x9940Dd1Ac0Dd4ca3D96D74FeFb9A9D957BF97314"
 ```
 
 Foundry private key handling should use local environment or wallet tooling at run time. No private keys are hardcoded in scripts. `03_CreatePoolAndSeedLiquidity` approves both mock tokens for the liquidity helper. `04_DemoSwaps` transfers mock-token funding to an atomic executor, which approves the swap helper and returns leftover balances to the broadcaster.
 
-## Round 1 dry-run commands only
+## Round 2 broadcast commands
+
+Requires `via_ir = true` and `optimizer_runs = 44444444` in `foundry.toml` for PoolManager to fit within EIP-170 (24576 bytes). Source `.env.local` for `$PRIVATE_KEY` before running.
 
 ```bash
-forge script script/00_DeployMiniV4.s.sol:DeployMiniV4 --rpc-url "$XLAYER_RPC"
-forge script script/01_DeployMocks.s.sol:DeployMocks --rpc-url "$XLAYER_RPC"
-forge script script/02_DeployRebalanceXHook.s.sol:DeployRebalanceXHook --rpc-url "$XLAYER_RPC"
-forge script script/03_CreatePoolAndSeedLiquidity.s.sol:CreatePoolAndSeedLiquidity --rpc-url "$XLAYER_RPC"
-forge script script/04_DemoSwaps.s.sol:DemoSwaps --rpc-url "$XLAYER_RPC"
-```
+forge script script/00_DeployMiniV4.s.sol:DeployMiniV4 \
+  --rpc-url "$XLAYER_RPC" --private-key $PRIVATE_KEY --broadcast --slow -vvv
 
-Add `--broadcast` only in Round 2 after reviewing addresses, funded wallet state, approvals, and explorer verification details.
+forge script script/01_DeployMocks.s.sol:DeployMocks \
+  --rpc-url "$XLAYER_RPC" --private-key $PRIVATE_KEY --broadcast --slow -vvv
+
+POOL_MANAGER=$POOL_MANAGER \
+forge script script/02_DeployRebalanceXHook.s.sol:DeployRebalanceXHook \
+  --rpc-url "$XLAYER_RPC" --private-key $PRIVATE_KEY --broadcast --slow -vvv
+
+POOL_MANAGER=$POOL_MANAGER MODIFY_LIQUIDITY_ROUTER=$MODIFY_LIQUIDITY_ROUTER \
+REBALANCEX_HOOK=$REBALANCEX_HOOK TOKEN_A=$TOKEN_A TOKEN_B=$TOKEN_B \
+forge script script/03_CreatePoolAndSeedLiquidity.s.sol:CreatePoolAndSeedLiquidity \
+  --rpc-url "$XLAYER_RPC" --private-key $PRIVATE_KEY --broadcast --slow -vvv
+
+SWAP_ROUTER=$SWAP_ROUTER REBALANCEX_HOOK=$REBALANCEX_HOOK \
+TOKEN_A=$TOKEN_A TOKEN_B=$TOKEN_B \
+forge script script/04_DemoSwaps.s.sol:DemoSwaps \
+  --rpc-url "$XLAYER_RPC" --private-key $PRIVATE_KEY --broadcast --slow -vvv
+```
 
 ## Official references
 

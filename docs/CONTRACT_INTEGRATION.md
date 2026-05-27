@@ -2,17 +2,17 @@
 
 Round 1 provides the Solidity/Foundry contract foundation only. UI/UX design and frontend implementation will be handled later through open-design.
 
-## Deployment placeholders
+## Deployed addresses (X Layer Testnet, chain 1952)
 
-| Item | Placeholder |
+| Item | Address |
 | --- | --- |
-| Hook contract | `REBALANCEX_HOOK=<pending>` |
-| PoolId | `REBALANCEX_POOL_ID=<pending>` |
-| PoolManager | `POOL_MANAGER=<pending>` |
-| Modify liquidity helper | `MODIFY_LIQUIDITY_ROUTER=<pending>` |
-| Swap helper | `SWAP_ROUTER=<pending>` |
-| Mock token A | `TOKEN_A=<pending>` |
-| Mock token B | `TOKEN_B=<pending>` |
+| Hook contract | `REBALANCEX_HOOK=0x5D38dc5aB586c2Eb96d7545eb694f50A29C650C0` |
+| PoolId | `REBALANCEX_POOL_ID=0x3d90487c852a832f51c06f198bb1df30ddb9a42edaa52dc9894d4729c598a862` |
+| PoolManager | `POOL_MANAGER=0x9cA04A8d79dFd4Ec967708E1a6335E2995Db6ace` |
+| Modify liquidity helper | `MODIFY_LIQUIDITY_ROUTER=0xF66c4Eb2a30409a494FBACb9521a513aD793048A` |
+| Swap helper | `SWAP_ROUTER=0x4124D427b6644F9e800Be587189b369fA607B8E7` |
+| Mock token A (rX-A) | `TOKEN_A=0x9Be0ad966B54E35546C65ba3727175e64636A857` |
+| Mock token B (rX-B) | `TOKEN_B=0x9940Dd1Ac0Dd4ca3D96D74FeFb9A9D957BF97314` |
 
 ## Scope
 
