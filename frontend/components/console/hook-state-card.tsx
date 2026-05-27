@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useFlowState, usePreviewFee } from '@/lib/hooks';
 import { feeToPercent, formatScore, computeFee, scoreToValueClass } from '@/lib/fee-utils';
 import { ADDRESSES, POOL_ID, truncateAddress } from '@/lib/contracts';
@@ -7,10 +8,18 @@ import Meter from '../meter';
 import ModePill from '../mode-pill';
 import { Copy } from '../icons';
 
-export default function HookStateCard() {
-  const { flowScore, lastBlock, isLive } = useFlowState();
-  const sameFee = usePreviewFee(true);
-  const rebalFee = usePreviewFee(false);
+interface HookStateCardProps {
+  refreshKey?: number;
+}
+
+export default function HookStateCard({ refreshKey = 0 }: HookStateCardProps) {
+  const { flowScore, lastBlock, isLive, refresh } = useFlowState();
+  const sameFee = usePreviewFee(true, -100000000000000n, refreshKey);
+  const rebalFee = usePreviewFee(false, -100000000000000n, refreshKey);
+
+  useEffect(() => {
+    if (refreshKey > 0) refresh();
+  }, [refreshKey, refresh]);
 
   const currentFee = computeFee(flowScore, true);
   const blockDisplay = isLive ? `#${lastBlock.toLocaleString()}` : '#31,409,654';

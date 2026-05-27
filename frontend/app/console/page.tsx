@@ -1,9 +1,7 @@
 import Nav from '@/components/nav';
 import { ConsoleFooter } from '@/components/footer';
 import DeploymentGrid from '@/components/deployment-grid';
-import HeroColumn from '@/components/console/hero-column';
-import SwapLab from '@/components/console/swap-lab';
-import HookStateCard from '@/components/console/hook-state-card';
+import FoldSection from '@/components/console/fold-section';
 import MechanismCards from '@/components/console/mechanism-cards';
 import EventTimeline from '@/components/console/event-timeline';
 
@@ -12,13 +10,7 @@ export default function ConsolePage() {
     <div className="page-console">
       <Nav activePage="console" />
 
-      <section className="container fold">
-        <div className="fold-grid">
-          <HeroColumn />
-          <SwapLab />
-          <HookStateCard />
-        </div>
-      </section>
+      <FoldSection />
 
       <MechanismCards />
       <EventTimeline />

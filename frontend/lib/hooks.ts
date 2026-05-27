@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { publicClient } from './viem-client';
 import { rebalanceXHookAbi } from './abi';
 import { ADDRESSES, POOL_KEY } from './contracts';
@@ -14,8 +14,11 @@ interface FlowState {
 
 const FALLBACK_FLOW: FlowState = { flowScore: 2, lastBlock: 31409654n, isLive: false };
 
-export function useFlowState(): FlowState {
+export function useFlowState(): FlowState & { refresh: () => void } {
   const [state, setState] = useState<FlowState>(FALLBACK_FLOW);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,9 +42,9 @@ export function useFlowState(): FlowState {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [refreshKey]);
 
-  return state;
+  return { ...state, refresh };
 }
 
 interface PreviewFee {
@@ -51,7 +54,11 @@ interface PreviewFee {
   isLive: boolean;
 }
 
-export function usePreviewFee(zeroForOne: boolean, amount: bigint = -100000000000000n): PreviewFee {
+export function usePreviewFee(
+  zeroForOne: boolean,
+  amount: bigint = -100000000000000n,
+  refreshKey: number = 0,
+): PreviewFee {
   const fallbackScore = 2;
   const sameDir = zeroForOne;
   const fallback: PreviewFee = {
@@ -87,7 +94,7 @@ export function usePreviewFee(zeroForOne: boolean, amount: bigint = -10000000000
     })();
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zeroForOne, amount.toString()]);
+  }, [zeroForOne, amount.toString(), refreshKey]);
 
   return state;
 }

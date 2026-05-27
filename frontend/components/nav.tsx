@@ -1,14 +1,20 @@
+'use client';
+
 import Link from 'next/link';
-import Image from 'next/image';
 import { ArrowRight, GitHub } from './icons';
+import { useWallet } from '@/lib/wallet-context';
+import { truncateAddress } from '@/lib/contracts';
 
 export default function Nav({ activePage }: { activePage: 'home' | 'console' }) {
+  const { address, isConnected, isCorrectNetwork, connect, disconnect, switchNetwork } = useWallet();
+
   return (
     <header className="nav">
       <div className="container nav-inner">
         <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
           <Link href="/" className="brand">
-            <Image src="/logo.png" alt="RebalanceX" className="brand-logo" width={130} height={26} priority />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="RebalanceX" className="brand-logo" width={170} height={34} />
           </Link>
           <nav className="nav-links">
             <Link className={`nav-link${activePage === 'console' ? ' active' : ''}`} href="/console">
@@ -45,9 +51,18 @@ export default function Nav({ activePage }: { activePage: 'home' | 'console' }) 
               Launch Demo Console
               <ArrowRight className="ic-sm" />
             </Link>
-          ) : (
-            <button className="btn btn-primary" disabled style={{ opacity: 0.5, cursor: 'default' }}>
+          ) : !isConnected ? (
+            <button className="btn btn-primary" onClick={connect}>
               Connect Wallet
+            </button>
+          ) : !isCorrectNetwork ? (
+            <button className="btn btn-danger" onClick={switchNetwork}>
+              Wrong Network
+            </button>
+          ) : (
+            <button className="btn" onClick={disconnect} title="Click to disconnect">
+              <span className="wallet-dot" />
+              <span className="wallet-addr">{truncateAddress(address!)}</span>
             </button>
           )}
         </div>
