@@ -1,0 +1,17 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.26"
+evm_version = "cancun"
+bytecode_hash = "none"
+via_ir = false
+ffi = false
+
+[fmt]
+line_length = 120
+
+[rpc_endpoints]
+xlayer = "${XLAYER_RPC}"
