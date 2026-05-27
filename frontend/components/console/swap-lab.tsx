@@ -1,22 +1,151 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
-import { parseEther, type Hash } from 'viem';
+import { useState, useMemo, useCallback, useEffect } from 'react';
+import { decodeErrorResult, formatUnits, parseUnits, type Hash } from 'viem';
 import { usePreviewFee } from '@/lib/hooks';
 import { useWallet } from '@/lib/wallet-context';
 import { feeToPercent, formatScore, scoreToMode } from '@/lib/fee-utils';
-import { ADDRESSES, POOL_KEY, explorerTx, truncateHash } from '@/lib/contracts';
-import { mockERC20Abi, poolSwapTestAbi } from '@/lib/abi';
+import { ADDRESSES, POOL_KEY, explorerTx, truncateAddress, truncateHash } from '@/lib/contracts';
+import { erc20ErrorAbi, mockERC20Abi, poolSwapTestAbi } from '@/lib/abi';
 import { publicClient } from '@/lib/viem-client';
 import { xlayerTestnet } from '@/lib/viem-client';
 import { Info, Spinner, Refresh, ExternalLink } from '../icons';
 
-type TxPhase = 'idle' | 'minting' | 'approving' | 'swapping' | 'confirmed' | 'error';
+type TxPhase = 'idle' | 'minting' | 'approving' | 'checking' | 'signing' | 'swapping' | 'confirmed' | 'error';
 
-const MINT_AMOUNT = parseEther('100');
+type InputToken = {
+  key: 'a' | 'b';
+  address: typeof ADDRESSES.mockTokenA | typeof ADDRESSES.mockTokenB;
+  symbol: 'rX-A' | 'rX-B';
+};
+
+type TokenSnapshot = {
+  balance: bigint;
+  allowance: bigint;
+  decimals: number;
+};
+
+type TokenState = {
+  a: TokenSnapshot;
+  b: TokenSnapshot;
+  isLoading: boolean;
+};
+
+const TOKEN_DECIMALS_FALLBACK = 18;
+const SETUP_TOKEN_AMOUNT = '100';
 const MAX_UINT256 = 2n ** 256n - 1n;
 const MIN_SQRT_PRICE_X96 = 4295128740n;
 const MAX_SQRT_PRICE_X96 = 1461446703485210103287273052203988822378723970341n;
+const SWAP_SPENDER = ADDRESSES.swapRouter;
+const TEST_SETTINGS = { takeClaims: false, settleUsingBurn: false };
+
+function getInputToken(zeroForOne: boolean): InputToken {
+  return zeroForOne
+    ? { key: 'b', address: ADDRESSES.mockTokenB, symbol: 'rX-B' }
+    : { key: 'a', address: ADDRESSES.mockTokenA, symbol: 'rX-A' };
+}
+
+function parseTokenAmount(value: string, decimals = TOKEN_DECIMALS_FALLBACK) {
+  return parseUnits(value || '0', decimals);
+}
+
+function formatTokenAmount(value: bigint, decimals = TOKEN_DECIMALS_FALLBACK) {
+  if (value >= parseUnits('1000000000', decimals)) return 'Max';
+  const formatted = Number(formatUnits(value, decimals));
+  return formatted >= 0.0001 ? formatted.toFixed(4) : formatUnits(value, decimals);
+}
+
+function getSetupAmount(token: TokenSnapshot) {
+  return parseUnits(SETUP_TOKEN_AMOUNT, token.decimals);
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getErrorString(error: unknown, key: string) {
+  if (!error || typeof error !== 'object') return null;
+  const value = (error as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : null;
+}
+
+function getNestedErrorText(error: unknown) {
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [error];
+  const messages: string[] = [];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    const record = current as Record<string, unknown>;
+    for (const key of ['message', 'shortMessage', 'details']) {
+      const value = record[key];
+      if (typeof value === 'string') messages.push(value);
+    }
+    if (record.cause) stack.push(record.cause);
+    if (record.error) stack.push(record.error);
+  }
+
+  return messages.join(' ');
+}
+
+function isOkxCoinIdError(error: unknown) {
+  return getNestedErrorText(error).includes('coinId');
+}
+
+function walletStateUpdatedMessage(error: unknown) {
+  return isOkxCoinIdError(error)
+    ? "Wallet showed a token metadata warning, but onchain state was updated."
+    : 'Wallet returned an error, but onchain state was updated.';
+}
+
+function findErrorData(error: unknown): `0x${string}` | null {
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [error];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    const record = current as Record<string, unknown>;
+    const data = record.data;
+    if (typeof data === 'string' && data.startsWith('0x')) return data as `0x${string}`;
+    if (data && typeof data === 'object') stack.push(data);
+    if (record.cause) stack.push(record.cause);
+    if (record.error) stack.push(record.error);
+  }
+
+  return null;
+}
+
+function formatPreflightError(error: unknown, inputToken: InputToken) {
+  const data = findErrorData(error);
+  if (data) {
+    try {
+      const decoded = decodeErrorResult({ abi: erc20ErrorAbi, data });
+      if (decoded.errorName === 'ERC20InsufficientBalance') {
+        const [, balance, needed] = decoded.args;
+        return `Mint test tokens first. ${inputToken.symbol} balance is ${formatTokenAmount(balance)}, needed ${formatTokenAmount(needed)}.`;
+      }
+      if (decoded.errorName === 'ERC20InsufficientAllowance') {
+        const [spender, allowance, needed] = decoded.args;
+        return `Approve ${inputToken.symbol} for PoolSwapTest ${truncateAddress(spender)}. Current allowance ${formatTokenAmount(allowance)}, needed ${formatTokenAmount(needed)}.`;
+      }
+    } catch {}
+
+    if (data.startsWith('0xe450d38c')) {
+      return `Mint test tokens first. ${inputToken.symbol} balance is too low for PoolSwapTest simulation.`;
+    }
+    if (data.startsWith('0xfb8f41b2')) {
+      return `Approve ${inputToken.symbol} for PoolSwapTest ${truncateAddress(SWAP_SPENDER)} before swapping.`;
+    }
+  }
+
+  return getErrorString(error, 'shortMessage') ?? getErrorString(error, 'message') ?? 'Swap simulation failed';
+}
 
 interface SwapLabProps {
   onSwapConfirmed?: () => void;
@@ -28,21 +157,41 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
   const [phase, setPhase] = useState<TxPhase>('idle');
   const [txHash, setTxHash] = useState<Hash | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [tokenState, setTokenState] = useState<TokenState | null>(null);
 
   const { address, isConnected, isCorrectNetwork, walletClient, connect, switchNetwork } = useWallet();
+  const inputToken = getInputToken(zeroForOne);
+  const inputDecimals = tokenState?.[inputToken.key].decimals ?? TOKEN_DECIMALS_FALLBACK;
+
+  const parsedInputAmount = useMemo(() => {
+    try {
+      return parseTokenAmount(amountStr || '0', inputDecimals);
+    } catch {
+      return null;
+    }
+  }, [amountStr, inputDecimals]);
 
   const amount = useMemo(() => {
     try {
-      const parsed = parseEther(amountStr || '0');
+      const parsed = parseTokenAmount(amountStr || '0', inputDecimals);
       return -parsed;
     } catch {
       return -100000000000000n;
     }
-  }, [amountStr]);
+  }, [amountStr, inputDecimals]);
+
+  const currentInputSnapshot = tokenState?.[inputToken.key];
+  const inputNeedsApproval =
+    isConnected &&
+    isCorrectNetwork &&
+    parsedInputAmount !== null &&
+    parsedInputAmount > 0n &&
+    !!currentInputSnapshot &&
+    currentInputSnapshot.allowance < parsedInputAmount;
 
   const preview = usePreviewFee(zeroForOne, amount, refreshKey);
-
   const feeColor = zeroForOne ? 'delta-up' : 'delta-down';
   const feeArrow = zeroForOne ? '↑' : '↓';
   const projMode = scoreToMode(preview.projectedScore);
@@ -57,92 +206,302 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
     setPhase('idle');
     setTxHash(null);
     setErrorMsg(null);
+    setNoticeMsg(null);
   }, []);
 
-  const handleMintAndApprove = useCallback(async () => {
-    if (!walletClient || !address) return;
-    setPhase('minting');
-    setErrorMsg(null);
+  const readTokenState = useCallback(async (): Promise<TokenState | null> => {
+    if (!address || !isCorrectNetwork) return null;
+
+    const [balanceA, allowanceA, decimalsA, balanceB, allowanceB, decimalsB] = await Promise.all([
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenA,
+        abi: mockERC20Abi,
+        functionName: 'balanceOf',
+        args: [address],
+      }),
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenA,
+        abi: mockERC20Abi,
+        functionName: 'allowance',
+        args: [address, SWAP_SPENDER],
+      }),
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenA,
+        abi: mockERC20Abi,
+        functionName: 'decimals',
+      }),
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenB,
+        abi: mockERC20Abi,
+        functionName: 'balanceOf',
+        args: [address],
+      }),
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenB,
+        abi: mockERC20Abi,
+        functionName: 'allowance',
+        args: [address, SWAP_SPENDER],
+      }),
+      publicClient.readContract({
+        address: ADDRESSES.mockTokenB,
+        abi: mockERC20Abi,
+        functionName: 'decimals',
+      }),
+    ]);
+
+    return {
+      a: { balance: balanceA, allowance: allowanceA, decimals: decimalsA },
+      b: { balance: balanceB, allowance: allowanceB, decimals: decimalsB },
+      isLoading: false,
+    };
+  }, [address, isCorrectNetwork]);
+
+  const refreshTokenState = useCallback(async () => {
+    if (!address || !isCorrectNetwork) {
+      setTokenState(null);
+      return null;
+    }
+
+    setTokenState((current) => current ? { ...current, isLoading: true } : current);
     try {
-      const mintAHash = await walletClient.writeContract({
-        chain: xlayerTestnet,
-        account: address,
-        address: ADDRESSES.mockTokenA,
-        abi: mockERC20Abi,
-        functionName: 'mint',
-        args: [address, MINT_AMOUNT],
-      });
-      await publicClient.waitForTransactionReceipt({ hash: mintAHash });
+      const next = await readTokenState();
+      setTokenState(next);
+      return next;
+    } catch (err) {
+      setTokenState((current) => current ? { ...current, isLoading: false } : current);
+      throw err;
+    }
+  }, [address, isCorrectNetwork, readTokenState]);
 
-      const mintBHash = await walletClient.writeContract({
-        chain: xlayerTestnet,
-        account: address,
-        address: ADDRESSES.mockTokenB,
-        abi: mockERC20Abi,
-        functionName: 'mint',
-        args: [address, MINT_AMOUNT],
-      });
-      await publicClient.waitForTransactionReceipt({ hash: mintBHash });
+  useEffect(() => {
+    if (isConnected && isCorrectNetwork) {
+      void refreshTokenState();
+    } else {
+      setTokenState(null);
+    }
+  }, [isConnected, isCorrectNetwork, refreshTokenState]);
 
-      setPhase('approving');
+  async function ensureConditionAfterWalletError(
+    error: unknown,
+    condition: (state: TokenState) => boolean,
+  ) {
+    let latest: TokenState | null = null;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      latest = await refreshTokenState();
+      if (latest && condition(latest)) {
+        setNoticeMsg(walletStateUpdatedMessage(error));
+        return latest;
+      }
+      if (attempt < 5) await delay(2000);
+    }
+    throw error;
+  }
 
-      const approveAHash = await walletClient.writeContract({
-        chain: xlayerTestnet,
-        account: address,
-        address: ADDRESSES.mockTokenA,
-        abi: mockERC20Abi,
-        functionName: 'approve',
-        args: [ADDRESSES.swapRouter, MAX_UINT256],
-      });
-      await publicClient.waitForTransactionReceipt({ hash: approveAHash });
+  const handleMintAndApprove = useCallback(async () => {
+    if (!walletClient || !address || !isCorrectNetwork) return;
 
-      const approveBHash = await walletClient.writeContract({
-        chain: xlayerTestnet,
-        account: address,
-        address: ADDRESSES.mockTokenB,
-        abi: mockERC20Abi,
-        functionName: 'approve',
-        args: [ADDRESSES.swapRouter, MAX_UINT256],
-      });
-      await publicClient.waitForTransactionReceipt({ hash: approveBHash });
+    setPhase('checking');
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setTxHash(null);
 
+    try {
+      let state = await refreshTokenState();
+      if (!state) throw new Error('Connect wallet on X Layer Testnet first.');
+
+      const ensureBalance = async (token: InputToken, current: TokenState) => {
+        const required = getSetupAmount(current[token.key]);
+        if (current[token.key].balance >= required) return current;
+
+        setPhase('minting');
+        try {
+          const hash = await walletClient.writeContract({
+            chain: xlayerTestnet,
+            account: address,
+            address: token.address,
+            abi: mockERC20Abi,
+            functionName: 'mint',
+            args: [address, required],
+          });
+          await publicClient.waitForTransactionReceipt({ hash });
+          const next = await refreshTokenState();
+          if (next && next[token.key].balance >= getSetupAmount(next[token.key])) return next;
+          throw new Error(`Mint test tokens first. ${token.symbol} balance did not update after mint.`);
+        } catch (err) {
+          return ensureConditionAfterWalletError(
+            err,
+            (next) => next[token.key].balance >= getSetupAmount(next[token.key]),
+          );
+        }
+      };
+
+      const ensureAllowance = async (token: InputToken, current: TokenState) => {
+        const required = getSetupAmount(current[token.key]);
+        if (current[token.key].allowance >= required) return current;
+
+        setPhase('approving');
+        try {
+          const hash = await walletClient.writeContract({
+            chain: xlayerTestnet,
+            account: address,
+            address: token.address,
+            abi: mockERC20Abi,
+            functionName: 'approve',
+            args: [SWAP_SPENDER, MAX_UINT256],
+          });
+          await publicClient.waitForTransactionReceipt({ hash });
+          const next = await refreshTokenState();
+          if (next && next[token.key].allowance >= getSetupAmount(next[token.key])) return next;
+          throw new Error(`Approve ${token.symbol} for PoolSwapTest ${truncateAddress(SWAP_SPENDER)}.`);
+        } catch (err) {
+          return ensureConditionAfterWalletError(
+            err,
+            (next) => next[token.key].allowance >= getSetupAmount(next[token.key]),
+          );
+        }
+      };
+
+      state = await ensureBalance({ key: 'a', address: ADDRESSES.mockTokenA, symbol: 'rX-A' }, state);
+      state = await ensureBalance({ key: 'b', address: ADDRESSES.mockTokenB, symbol: 'rX-B' }, state);
+      state = await ensureAllowance({ key: 'a', address: ADDRESSES.mockTokenA, symbol: 'rX-A' }, state);
+      state = await ensureAllowance({ key: 'b', address: ADDRESSES.mockTokenB, symbol: 'rX-B' }, state);
+
+      setTokenState(state);
+      setNoticeMsg((current) => current ?? 'Token balances and PoolSwapTest allowances are ready.');
       setPhase('idle');
     } catch (err) {
       console.error('Mint/approve failed:', err);
       setPhase('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Mint or approve failed');
+      setErrorMsg(getErrorString(err, 'shortMessage') ?? getErrorString(err, 'message') ?? 'Mint or approve failed');
     }
-  }, [walletClient, address]);
+  }, [walletClient, address, isCorrectNetwork, refreshTokenState]);
+
+  const handleApproveInputToken = useCallback(async () => {
+    if (!walletClient || !address || !isCorrectNetwork) return;
+
+    const token = getInputToken(zeroForOne);
+
+    setPhase('checking');
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setTxHash(null);
+
+    try {
+      const state = await refreshTokenState();
+      if (!state) throw new Error('Connect wallet on X Layer Testnet first.');
+
+      const decimals = state[token.key].decimals;
+      const required = parseTokenAmount(amountStr || '0', decimals);
+      if (required === 0n) throw new Error('Enter a token amount greater than 0.');
+
+      if (state[token.key].allowance >= required) {
+        setNoticeMsg(`${token.symbol} allowance to PoolSwapTest is already ready.`);
+        setPhase('idle');
+        return;
+      }
+
+      setPhase('approving');
+      setNoticeMsg(`Approving ${token.symbol} for PoolSwapTest ${truncateAddress(SWAP_SPENDER)}.`);
+      try {
+        const hash = await walletClient.writeContract({
+          chain: xlayerTestnet,
+          account: address,
+          address: token.address,
+          abi: mockERC20Abi,
+          functionName: 'approve',
+          args: [SWAP_SPENDER, MAX_UINT256],
+        });
+        await publicClient.waitForTransactionReceipt({ hash });
+        const next = await refreshTokenState();
+        if (next && next[token.key].allowance >= required) {
+          setTokenState(next);
+          setNoticeMsg(`${token.symbol} approved for PoolSwapTest ${truncateAddress(SWAP_SPENDER)}.`);
+          setPhase('idle');
+          return;
+        }
+        throw new Error(`Approve ${token.symbol} for PoolSwapTest ${truncateAddress(SWAP_SPENDER)}.`);
+      } catch (err) {
+        const next = await ensureConditionAfterWalletError(
+          err,
+          (latest) => latest[token.key].allowance >= required,
+        );
+        setTokenState(next);
+        setPhase('idle');
+      }
+    } catch (err) {
+      console.error('Approve failed:', err);
+      setPhase('error');
+      setErrorMsg(getErrorString(err, 'shortMessage') ?? getErrorString(err, 'message') ?? `Approve ${token.symbol} failed`);
+    }
+  }, [walletClient, address, isCorrectNetwork, zeroForOne, amountStr, refreshTokenState]);
 
   const handleSwap = useCallback(async () => {
-    if (!walletClient || !address) return;
-    const absAmount = parseEther(amountStr || '0');
-    if (absAmount === 0n) return;
+    if (!walletClient || !address || !isCorrectNetwork) return;
 
-    setPhase('swapping');
+    const token = getInputToken(zeroForOne);
+    const decimals = inputDecimals;
+
+    let absAmount: bigint;
+    try {
+      absAmount = parseTokenAmount(amountStr || '0', decimals);
+    } catch {
+      setPhase('error');
+      setErrorMsg('Enter a valid token amount.');
+      return;
+    }
+    if (absAmount === 0n) return;
+    const params = {
+      zeroForOne,
+      amountSpecified: -absAmount,
+      sqrtPriceLimitX96: zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96,
+    };
+    const swapArgs = [
+      { ...POOL_KEY },
+      params,
+      TEST_SETTINGS,
+      '0x' as `0x${string}`,
+    ] as const;
+
+    setPhase('checking');
     setErrorMsg(null);
     setTxHash(null);
 
     try {
-      const hash = await walletClient.writeContract({
-        chain: xlayerTestnet,
+      const state = await refreshTokenState();
+      if (!state) throw new Error('Connect wallet on X Layer Testnet first.');
+
+      const balance = state[token.key].balance;
+      const allowance = state[token.key].allowance;
+      const latestDecimals = state[token.key].decimals;
+
+      if (balance < absAmount) {
+        throw new Error(
+          `Mint test tokens first. ${token.symbol} balance is ${formatTokenAmount(balance, latestDecimals)}, needed ${formatTokenAmount(absAmount, latestDecimals)}.`,
+        );
+      }
+      if (allowance < absAmount) {
+        throw new Error(
+          `Approve ${token.symbol} for PoolSwapTest ${truncateAddress(SWAP_SPENDER)}. Current allowance ${formatTokenAmount(allowance, latestDecimals)}, needed ${formatTokenAmount(absAmount, latestDecimals)}.`,
+        );
+      }
+
+      const { request } = await publicClient.simulateContract({
         account: address,
-        address: ADDRESSES.swapRouter,
+        address: SWAP_SPENDER,
         abi: poolSwapTestAbi,
         functionName: 'swap',
-        args: [
-          { ...POOL_KEY },
-          {
-            zeroForOne,
-            amountSpecified: -absAmount,
-            sqrtPriceLimitX96: zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96,
-          },
-          { takeClaims: false, settleUsingBurn: false },
-          '0x' as `0x${string}`,
-        ],
+        args: swapArgs,
+      });
+
+      setPhase('signing');
+      const hash = await walletClient.writeContract({
+        ...request,
+        chain: xlayerTestnet,
+        account: address,
       });
 
       setTxHash(hash);
+      setPhase('swapping');
       await publicClient.waitForTransactionReceipt({ hash });
       setPhase('confirmed');
       setRefreshKey((k) => k + 1);
@@ -150,11 +509,11 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
     } catch (err) {
       console.error('Swap failed:', err);
       setPhase('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Swap transaction failed');
+      setErrorMsg(formatPreflightError(err, token));
     }
-  }, [walletClient, address, amountStr, zeroForOne, onSwapConfirmed]);
+  }, [walletClient, address, isCorrectNetwork, amountStr, zeroForOne, inputDecimals, refreshTokenState, onSwapConfirmed]);
 
-  const isBusy = phase === 'minting' || phase === 'approving' || phase === 'swapping';
+  const isBusy = phase === 'minting' || phase === 'approving' || phase === 'checking' || phase === 'signing' || phase === 'swapping';
 
   return (
     <div className="card card-pad">
@@ -198,7 +557,7 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
           disabled={isBusy}
         />
         <div className="amount-side">
-          rX-B
+          {inputToken.symbol}
           <b>exactIn</b>
         </div>
       </div>
@@ -245,6 +604,40 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
         </div>
       </div>
 
+      {isConnected && isCorrectNetwork && (
+        <div className="preview">
+          <div className="preview-row">
+            <span className="k">rX-A balance</span>
+            <span className="v num">
+              {tokenState ? formatTokenAmount(tokenState.a.balance, tokenState.a.decimals) : '—'}
+            </span>
+          </div>
+          <div className="preview-row">
+            <span className="k">rX-A allowance to PoolSwapTest</span>
+            <span className="v num">
+              {tokenState ? formatTokenAmount(tokenState.a.allowance, tokenState.a.decimals) : '—'}
+            </span>
+          </div>
+          <div className="preview-row">
+            <span className="k">rX-B balance</span>
+            <span className="v num">
+              {tokenState ? formatTokenAmount(tokenState.b.balance, tokenState.b.decimals) : '—'}
+            </span>
+          </div>
+          <div className="preview-row">
+            <span className="k">rX-B allowance to PoolSwapTest</span>
+            <span className="v num">
+              {tokenState ? formatTokenAmount(tokenState.b.allowance, tokenState.b.decimals) : '—'}
+            </span>
+          </div>
+          <div className="setup-row" style={{ marginTop: 10, marginBottom: 0 }}>
+            <button className="btn btn-sm" onClick={refreshTokenState} disabled={isBusy || tokenState?.isLoading}>
+              <Refresh /> {tokenState?.isLoading ? 'Refreshing...' : 'Refresh balances & allowances'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {!isConnected ? (
         <button className="btn btn-primary btn-lg" onClick={connect}>
           Connect Wallet to Swap
@@ -261,24 +654,44 @@ export default function SwapLab({ onSwapConfirmed }: SwapLabProps) {
               onClick={handleMintAndApprove}
               disabled={isBusy}
             >
-              {phase === 'minting' ? 'Minting...' : phase === 'approving' ? 'Approving...' : 'Mint & Approve Tokens'}
+              {phase === 'checking' ? 'Checking state...' : phase === 'minting' ? 'Minting...' : phase === 'approving' ? 'Approving...' : 'Mint & Approve Tokens'}
             </button>
           </div>
           <button
             className="btn btn-primary btn-lg"
-            onClick={handleSwap}
+            onClick={inputNeedsApproval ? handleApproveInputToken : handleSwap}
             disabled={isBusy}
           >
-            {phase === 'swapping' ? (
+            {phase === 'checking' ? (
+              <>
+                <span className="spinning"><Refresh /></span>
+                Checking...
+              </>
+            ) : phase === 'approving' ? (
+              <>
+                <span className="spinning"><Refresh /></span>
+                Approving...
+              </>
+            ) : phase === 'signing' ? (
+              'Confirm in Wallet'
+            ) : phase === 'swapping' ? (
               <>
                 <span className="spinning"><Refresh /></span>
                 Swapping...
               </>
+            ) : inputNeedsApproval ? (
+              `Approve ${inputToken.symbol}`
             ) : (
               'Execute Swap'
             )}
           </button>
         </>
+      )}
+
+      {noticeMsg && phase !== 'error' && (
+        <div className="tx-status pending">
+          <span>{noticeMsg}</span>
+        </div>
       )}
 
       {phase === 'confirmed' && txHash && (
