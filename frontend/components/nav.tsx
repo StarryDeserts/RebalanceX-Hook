@@ -28,7 +28,7 @@ export default function Nav({ activePage }: { activePage: 'home' | 'console' }) 
             </Link>
             <a
               className="nav-link"
-              href="https://github.com"
+              href="https://github.com/StarryDeserts/RebalanceX-Hook"
               target="_blank"
               rel="noopener noreferrer"
             >

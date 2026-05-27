@@ -15,7 +15,7 @@ export function LandingFooter() {
             <Link href="/console">Console</Link>
             <Link href="#mechanism">Mechanism</Link>
             <Link href="#proof">Proof</Link>
-            <a href="https://github.com" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/StarryDeserts/RebalanceX-Hook" target="_blank" rel="noopener noreferrer">GitHub</a>
             <a
               href="https://www.okx.com/web3/explorer/xlayer-test"
               target="_blank"

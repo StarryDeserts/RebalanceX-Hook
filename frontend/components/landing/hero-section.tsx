@@ -31,7 +31,7 @@ export default function HeroSection() {
             </Link>
             <a
               className="btn btn-lg btn-ghost"
-              href="https://github.com"
+              href="https://github.com/StarryDeserts/RebalanceX-Hook"
               target="_blank"
               rel="noopener noreferrer"
             >
