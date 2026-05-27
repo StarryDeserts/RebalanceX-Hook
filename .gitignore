@@ -16,3 +16,8 @@ broadcast/
 
 # Windows metadata
 *:Zone.Identifier
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
